@@ -2,6 +2,23 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
+import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa'
+
+const pwaOptions: Partial<VitePWAOptions> = {
+  registerType: 'autoUpdate',
+  includeAssets: ['favicon.ico'],
+  manifest: {
+    name: '돈워리(DonWorry): 참은 소비도 가치 있게',
+    short_name: '돈워리(DonWorry)',
+    theme_color: '#2F7F82',
+    background_color: '#ffffff',
+    display: 'standalone',
+    icons: [
+      { src: '/app-icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+  },
+}
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -16,7 +33,7 @@ export default defineConfig(({ command, mode }) => {
   }
 
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), VitePWA(pwaOptions)],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
