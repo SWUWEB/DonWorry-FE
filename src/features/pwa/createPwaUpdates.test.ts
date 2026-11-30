@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { registerSW } from 'virtual:pwa-register'
 import { createPwaUpdates } from './createPwaUpdates'
 
-function setup() {
+function setup(serviceWorkers?: ServiceWorkerContainer) {
   let options: Parameters<typeof registerSW>[0]
   const update = vi.fn<ReturnType<typeof registerSW>>().mockResolvedValue(undefined)
   const register = vi.fn<typeof registerSW>((callbacks) => {
@@ -10,7 +10,7 @@ function setup() {
     return update
   })
   const reload = vi.fn()
-  const updates = createPwaUpdates(register, reload)
+  const updates = createPwaUpdates(register, reload, serviceWorkers)
   updates.start()
   return { updates, register, update, reload, callbacks: () => options! }
 }
@@ -95,5 +95,64 @@ describe('PWA 업데이트 수명 주기', () => {
     await expect(updates.checkForUpdate()).resolves.toBeUndefined()
     expect(update).toHaveBeenCalledOnce()
     expect(updates.getSnapshot().available).toBe(false)
+  })
+
+  it('최초 방문 탭도 플러그인 콜백 없이 요청한 워커가 제어하면 한 번만 새로고침한다', async () => {
+    vi.useFakeTimers()
+    const container = Object.assign(new EventTarget(), { controller: null as ServiceWorker | null })
+    const serviceWorkers = container as unknown as ServiceWorkerContainer
+    const { updates, callbacks, reload, update } = setup(serviceWorkers)
+    const first = {} as ServiceWorker
+    const next = {} as ServiceWorker
+    const registration = { active: first, waiting: null as ServiceWorker | null }
+    callbacks().onRegisteredSW?.('/sw.js', registration as ServiceWorkerRegistration)
+    container.controller = first
+    container.dispatchEvent(new Event('controllerchange'))
+    expect(updates.getSnapshot().available).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+
+    registration.waiting = next
+    callbacks().onNeedRefresh?.()
+    await updates.apply()
+    expect(update).toHaveBeenCalledExactlyOnceWith(true)
+    registration.waiting = null
+    registration.active = next
+    container.controller = next
+    container.dispatchEvent(new Event('controllerchange'))
+    expect(reload).toHaveBeenCalledOnce()
+    callbacks().onNeedReload?.()
+    expect(reload).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(15_000)
+    expect(updates.getSnapshot().error).toBeUndefined()
+  })
+
+  it('다른 탭이 v2를 적용한 뒤 v3가 대기하면 v3 활성화를 먼저 요청한다', async () => {
+    vi.useFakeTimers()
+    const first = {} as ServiceWorker
+    const second = {} as ServiceWorker
+    const third = {} as ServiceWorker
+    const container = Object.assign(new EventTarget(), { controller: first })
+    const { updates, callbacks, reload, update } = setup(
+      container as unknown as ServiceWorkerContainer,
+    )
+    const registration = { active: second, waiting: null as ServiceWorker | null }
+    callbacks().onRegisteredSW?.('/sw.js', registration as ServiceWorkerRegistration)
+    container.controller = second
+    container.dispatchEvent(new Event('controllerchange'))
+    callbacks().onNeedReload?.()
+    expect(updates.getSnapshot().available).toBe(true)
+    expect(reload).not.toHaveBeenCalled()
+
+    registration.waiting = third
+    callbacks().onNeedRefresh?.()
+    await updates.apply()
+    expect(update).toHaveBeenCalledExactlyOnceWith(true)
+    expect(reload).not.toHaveBeenCalled()
+    expect(updates.getSnapshot().applying).toBe(true)
+    registration.active = third
+    registration.waiting = null
+    container.controller = third
+    container.dispatchEvent(new Event('controllerchange'))
+    expect(reload).toHaveBeenCalledOnce()
   })
 })
