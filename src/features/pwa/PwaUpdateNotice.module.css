@@ -1,0 +1,31 @@
+.notice {
+  position: fixed;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(366px, calc(100% - 24px));
+  z-index: 900;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-main-200);
+  border-radius: 12px;
+  background: var(--color-text-white);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 10%);
+}
+
+.notice button {
+  border: none;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--color-main-100);
+  color: var(--color-main-600);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

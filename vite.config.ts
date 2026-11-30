@@ -5,8 +5,8 @@ import path from 'path'
 import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa'
 
 const pwaOptions: Partial<VitePWAOptions> = {
-  registerType: 'autoUpdate',
-  includeAssets: ['favicon.ico'],
+  registerType: 'prompt',
+  includeAssets: ['favicon.svg'],
   manifest: {
     name: '돈워리(DonWorry): 참은 소비도 가치 있게',
     short_name: '돈워리(DonWorry)',
