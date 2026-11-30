@@ -91,7 +91,10 @@ describe('PWA 업데이트 수명 주기', () => {
   it('등록 후 새 버전을 확인하고 네트워크 실패는 앱에 전파하지 않는다', async () => {
     const { updates, callbacks } = setup()
     const update = vi.fn().mockRejectedValue(new Error('offline'))
-    callbacks().onRegisteredSW?.('/sw.js', { update } as unknown as ServiceWorkerRegistration)
+    callbacks().onRegisteredSW?.(
+      '/sw.js',
+      Object.assign(new EventTarget(), { update }) as unknown as ServiceWorkerRegistration,
+    )
     await expect(updates.checkForUpdate()).resolves.toBeUndefined()
     expect(update).toHaveBeenCalledOnce()
     expect(updates.getSnapshot().available).toBe(false)
@@ -104,7 +107,10 @@ describe('PWA 업데이트 수명 주기', () => {
     const { updates, callbacks, reload, update } = setup(serviceWorkers)
     const first = {} as ServiceWorker
     const next = {} as ServiceWorker
-    const registration = { active: first, waiting: null as ServiceWorker | null }
+    const registration = Object.assign(new EventTarget(), {
+      active: first,
+      waiting: null as ServiceWorker | null,
+    })
     callbacks().onRegisteredSW?.('/sw.js', registration as ServiceWorkerRegistration)
     container.controller = first
     container.dispatchEvent(new Event('controllerchange'))
@@ -135,7 +141,10 @@ describe('PWA 업데이트 수명 주기', () => {
     const { updates, callbacks, reload, update } = setup(
       container as unknown as ServiceWorkerContainer,
     )
-    const registration = { active: second, waiting: null as ServiceWorker | null }
+    const registration = Object.assign(new EventTarget(), {
+      active: second,
+      waiting: null as ServiceWorker | null,
+    })
     callbacks().onRegisteredSW?.('/sw.js', registration as ServiceWorkerRegistration)
     container.controller = second
     container.dispatchEvent(new Event('controllerchange'))
@@ -154,5 +163,78 @@ describe('PWA 업데이트 수명 주기', () => {
     container.controller = third
     container.dispatchEvent(new Event('controllerchange'))
     expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('B 설치 실패 이후 C가 설치되면 플러그인 콜백 없이도 안내하고 적용한다', async () => {
+    vi.useFakeTimers()
+    const first = {} as ServiceWorker
+    const container = Object.assign(new EventTarget(), { controller: first })
+    const { updates, callbacks, reload, update } = setup(
+      container as unknown as ServiceWorkerContainer,
+    )
+    const registration = Object.assign(new EventTarget(), {
+      active: first,
+      installing: null as ServiceWorker | null,
+      waiting: null as ServiceWorker | null,
+    })
+    callbacks().onRegisteredSW?.('/sw.js', registration as ServiceWorkerRegistration)
+    vi.advanceTimersByTime(61_000)
+
+    const failed = Object.assign(new EventTarget(), { state: 'installing' })
+    registration.installing = failed as ServiceWorker
+    registration.dispatchEvent(new Event('updatefound'))
+    failed.state = 'redundant'
+    registration.installing = null
+    failed.dispatchEvent(new Event('statechange'))
+    expect(updates.getSnapshot().available).toBe(false)
+
+    const next = Object.assign(new EventTarget(), { state: 'installing' })
+    registration.installing = next as ServiceWorker
+    registration.dispatchEvent(new Event('updatefound'))
+    registration.installing = null
+    registration.waiting = next as ServiceWorker
+    next.state = 'installed'
+    next.dispatchEvent(new Event('statechange'))
+    expect(updates.getSnapshot().available).toBe(true)
+    expect(update).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+
+    await updates.apply()
+    expect(update).toHaveBeenCalledExactlyOnceWith(true)
+    registration.waiting = null
+    registration.active = next as ServiceWorker
+    container.controller = next as ServiceWorker
+    container.dispatchEvent(new Event('controllerchange'))
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('확인 중 발견한 대기 워커는 통신 실패와 관계없이 안내한다', async () => {
+    const { updates, callbacks, reload } = setup()
+    const registration = Object.assign(new EventTarget(), {
+      active: {} as ServiceWorker,
+      waiting: null as ServiceWorker | null,
+      update: vi.fn().mockRejectedValue(new Error('offline')),
+    })
+    callbacks().onRegisteredSW?.('/sw.js', registration as unknown as ServiceWorkerRegistration)
+    registration.waiting = {} as ServiceWorker
+    await updates.checkForUpdate()
+    expect(updates.getSnapshot().available).toBe(true)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('최초 설치 중 잠깐 대기 상태가 되어도 업데이트로 안내하지 않는다', () => {
+    const { updates, callbacks, reload } = setup()
+    const first = Object.assign(new EventTarget(), { state: 'installing' })
+    const registration = Object.assign(new EventTarget(), {
+      active: null,
+      installing: first as ServiceWorker,
+      waiting: null as ServiceWorker | null,
+    })
+    callbacks().onRegisteredSW?.('/sw.js', registration as unknown as ServiceWorkerRegistration)
+    registration.waiting = first as ServiceWorker
+    first.state = 'installed'
+    first.dispatchEvent(new Event('statechange'))
+    expect(updates.getSnapshot().available).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
   })
 })

@@ -20,6 +20,7 @@ export function createPwaUpdates(
   let controller = serviceWorkers?.controller
   let requestedWorker: ServiceWorker | null = null
   let timeout: ReturnType<typeof setTimeout> | undefined
+  const observedWorkers = new WeakSet<ServiceWorker>()
 
   const publish = (next: UpdateState) => {
     state = next
@@ -35,6 +36,29 @@ export function createPwaUpdates(
     reload()
     // beforeunload에서 사용자가 새로고침을 취소해도 다시 시도할 수 있습니다.
     publish({ available: true, applying: false, error: undefined })
+  }
+  const detectWaitingWorker = () => {
+    if (
+      registration?.waiting &&
+      (registration.active || serviceWorkers?.controller) &&
+      !state.available
+    ) {
+      publish({ ...state, available: true })
+    }
+  }
+  const observeInstallingWorker = () => {
+    detectWaitingWorker()
+    const installing = registration?.installing
+    if (!installing || observedWorkers.has(installing)) return
+    observedWorkers.add(installing)
+    const onStateChange = () => {
+      detectWaitingWorker()
+      if (installing.state === 'installed' || installing.state === 'redundant') {
+        installing.removeEventListener('statechange', onStateChange)
+      }
+    }
+    installing.addEventListener('statechange', onStateChange)
+    onStateChange()
   }
 
   return {
@@ -68,6 +92,9 @@ export function createPwaUpdates(
         immediate: true,
         onRegisteredSW(_url, registered) {
           registration = registered
+          // Workbox가 외부 업데이트 관찰을 중단해도 후속 설치를 계속 감지합니다.
+          registration?.addEventListener('updatefound', observeInstallingWorker)
+          observeInstallingWorker()
         },
         onNeedRefresh() {
           publish({ ...state, available: true })
@@ -82,11 +109,14 @@ export function createPwaUpdates(
       })
     },
     async checkForUpdate() {
+      observeInstallingWorker()
       if (!registration || registration.installing || !navigator.onLine) return
       try {
         await registration.update()
       } catch {
         // 일시적인 네트워크 오류가 앱 사용이나 대기 중인 업데이트를 방해하지 않게 합니다.
+      } finally {
+        observeInstallingWorker()
       }
     },
     async apply() {
