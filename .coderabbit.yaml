@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+# 기존 조직 및 저장소 설정을 상속하고 시 생성만 비활성화합니다.
+inheritance: true
+
+reviews:
+  poem: false
