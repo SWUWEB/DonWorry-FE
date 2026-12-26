@@ -7,7 +7,7 @@ import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa'
 const pwaOptions: Partial<VitePWAOptions> = {
   registerType: 'prompt',
   workbox: { clientsClaim: true },
-  includeAssets: ['favicon.svg'],
+  includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
   manifest: {
     name: '돈워리(DonWorry): 참은 소비도 가치 있게',
     short_name: '돈워리(DonWorry)',
