@@ -152,18 +152,6 @@ function RecordCreateForm({ id, editingRecord }: { id?: string; editingRecord?: 
       return
     }
 
-    if (type === 'consume') {
-      const draft: RecordDraft = {
-        title,
-        amount,
-        category,
-        reason,
-        productUrl: normalizedProductUrl,
-      }
-      navigate('/record/intervention', { state: { draft } })
-      return
-    }
-
     createRecord.mutate(
       {
         type,
