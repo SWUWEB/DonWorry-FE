@@ -26,6 +26,7 @@
 
 .group.chip .item:hover {
   background: var(--color-main-100);
+  color: var(--color-main-500);
 }
 
 .group.chip .itemSelected {
