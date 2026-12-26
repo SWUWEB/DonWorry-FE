@@ -39,7 +39,8 @@
 
 .input {
   flex: 1;
-  height: 50px;
+  min-width: 0;
+  height: 45px;
   padding: 0 15px;
   border: 1px solid #e4e4e4;
   border-radius: 10px;
@@ -53,23 +54,18 @@
   font-weight: 400;
 }
 
-.smallButton {
-  width: 82px;
-  height: 48px;
-  border: 1px solid #d9d9d9;
-  border-radius: 10px;
-  background: #f8f8f8;
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
+.smallButton,
 .confirmButton {
-  width: 55px;
-  height: 48px;
-  border: 1px solid #d9d9d9;
+  flex: none;
+  height: 45px;
+  padding: 0 15px;
+  white-space: nowrap;
+  border: 1px solid #e4e4e4;
   border-radius: 10px;
   background: #f8f8f8;
+  color: #000;
+  font-family: var(--font-sans);
+  line-height: 22px;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
