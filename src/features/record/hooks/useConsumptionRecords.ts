@@ -9,7 +9,7 @@ const QUERY_KEYS = {
   ratio: ['consumption-records', 'ratio'] as const,
 }
 
-function invalidateConsumptionDerivedQueries(queryClient: QueryClient) {
+export function invalidateConsumptionDerivedQueries(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ['consumption-records'] }),
     queryClient.invalidateQueries({ queryKey: ['user', 'budget'] }),

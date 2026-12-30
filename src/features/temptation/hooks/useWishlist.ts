@@ -11,10 +11,33 @@ import {
   submitTemptationDecision,
   WAIT_TYPE_MAP,
   TIME_TO_WAIT_TYPE_MAP,
-  type TemptationDecisionType,
+  type DecisionResultInput,
 } from '../api/wishlistApi'
+import { invalidateConsumptionDerivedQueries } from '@/features/record/hooks/useConsumptionRecords'
 import { isUnauthorizedError } from '@/shared/utils/isUnauthorizedError'
 import { getMutationErrorKind } from '../utils/wishlistErrors'
+
+export function useFinalDecision() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      decisionType,
+      result,
+    }: {
+      id: string
+      decisionType: 'BUY' | 'SKIP'
+      result?: DecisionResultInput
+    }) => submitTemptationDecision(id, decisionType, undefined, result),
+    onSuccess: (_, { id }) => {
+      client.setQueryData<Product[]>(['wishlistItems'], (items) =>
+        items?.filter((item) => item.id !== id),
+      )
+      void client.invalidateQueries({ queryKey: ['wishlistItems'] })
+      void invalidateConsumptionDerivedQueries(client)
+    },
+  })
+}
 
 export const useWishlist = () => {
   const queryClient = useQueryClient()
@@ -125,16 +148,16 @@ export const useWishlist = () => {
   }
 
   // 재판단 화면의 구매/포기 결정: 성공 시 더 이상 대기 중이 아니므로 목록에서 제거합니다.
-  const decisionMutation = useMutation({
-    mutationFn: ({ id, decisionType }: { id: string; decisionType: TemptationDecisionType }) =>
-      submitTemptationDecision(id, decisionType),
-  })
+  const decisionMutation = useFinalDecision()
 
   const handleJudgeDecision = (id: string, decisionType: 'BUY' | 'SKIP') => {
     decisionMutation.mutate(
       { id, decisionType },
       {
-        onSuccess: () => removeFromListCache(id),
+        onSuccess: () =>
+          setLocalOverrides((prev) => ({
+            deletedIds: new Set(prev.deletedIds).add(id),
+          })),
         onError: (error) => {
           // 이미 결정됐거나 사라진 상품은 재시도해도 같은 결과라, 대기 목록에서 정리합니다.
           const kind = getMutationErrorKind(error)

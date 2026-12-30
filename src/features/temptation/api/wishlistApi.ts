@@ -1,4 +1,5 @@
 import client from '@/api/client'
+import type { InterventionAnswer } from '@/features/intervention/api/interventionApi'
 import type { Product } from '../types'
 import { CATEGORIES, TIME_OPTIONS } from '@/constants/product'
 import type { FormData as WishFormData } from '@/components/layout/ProductForm'
@@ -32,7 +33,14 @@ interface WishlistItemApiResponse {
 
 export type TemptationDecisionType = 'BUY' | 'SKIP' | 'DELAY'
 
+export interface DecisionResultInput {
+  riskScore: number
+  interventionAnswers?: InterventionAnswer[]
+}
+
 interface TemptationDecisionRequest {
+  riskScore?: number
+  interventionAnswers?: { questionId: number; answerValue: boolean }[]
   decisionType: TemptationDecisionType
   selectedWaitType?: string
 }
@@ -178,11 +186,19 @@ export const submitTemptationDecision = async (
   id: string,
   decisionType: TemptationDecisionType,
   selectedWaitType?: string,
+  result?: DecisionResultInput,
 ): Promise<TemptationDecisionResult> => {
   return wishlistErrorHandling(async () => {
     const body: TemptationDecisionRequest = {
       decisionType,
       ...(selectedWaitType && { selectedWaitType }),
+      ...(result && {
+        riskScore: result.riskScore,
+        interventionAnswers: result.interventionAnswers?.map(({ questionId, answerValue }) => ({
+          questionId: Number(questionId),
+          answerValue,
+        })),
+      }),
     }
     const { data } = await client.post<TemptationDecisionResponse>(
       `/api/v1/temptations/${id}/decisions`,

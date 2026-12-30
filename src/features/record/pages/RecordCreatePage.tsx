@@ -29,6 +29,7 @@ const RECORD_TYPE_OPTIONS: { label: string; value: RecordType }[] = [
 ]
 
 export interface RecordDraft {
+  wishlistId?: string
   title: string
   amount: number
   category: Category
