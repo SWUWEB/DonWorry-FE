@@ -19,6 +19,12 @@ import { getMutationErrorKind } from '../utils/wishlistErrors'
 
 export function useFinalDecision() {
   const client = useQueryClient()
+  const removeItem = (id: string) => {
+    client.setQueryData<Product[]>(['wishlistItems'], (items) =>
+      items?.filter((item) => item.id !== id),
+    )
+    void client.invalidateQueries({ queryKey: ['wishlistItems'] })
+  }
   return useMutation({
     mutationFn: ({
       id,
@@ -30,11 +36,15 @@ export function useFinalDecision() {
       result?: DecisionResultInput
     }) => submitTemptationDecision(id, decisionType, undefined, result),
     onSuccess: (_, { id }) => {
-      client.setQueryData<Product[]>(['wishlistItems'], (items) =>
-        items?.filter((item) => item.id !== id),
-      )
-      void client.invalidateQueries({ queryKey: ['wishlistItems'] })
+      removeItem(id)
       void invalidateConsumptionDerivedQueries(client)
+    },
+    onError: (error, { id }) => {
+      const kind = getMutationErrorKind(error)
+      if (kind === 'NOT_FOUND' || kind === 'ALREADY_DECIDED' || kind === 'FORBIDDEN') {
+        removeItem(id)
+      }
+      if (kind === 'ALREADY_DECIDED') void invalidateConsumptionDerivedQueries(client)
     },
   })
 }
@@ -158,11 +168,6 @@ export const useWishlist = () => {
           setLocalOverrides((prev) => ({
             deletedIds: new Set(prev.deletedIds).add(id),
           })),
-        onError: (error) => {
-          // 이미 결정됐거나 사라진 상품은 재시도해도 같은 결과라, 대기 목록에서 정리합니다.
-          const kind = getMutationErrorKind(error)
-          if (kind === 'NOT_FOUND' || kind === 'ALREADY_DECIDED') removeFromListCache(id)
-        },
       },
     )
   }
