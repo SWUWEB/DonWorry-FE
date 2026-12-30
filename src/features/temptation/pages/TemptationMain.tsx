@@ -5,6 +5,7 @@ import { CategoryProductBox } from '../components/temptationMain/CategoryProduct
 import styles from './TemptationMain.module.css'
 import { BiPlus } from 'react-icons/bi'
 import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { BottomAdd } from '../components/temptationAdd/ProductAdd'
 import { ProductForm } from '@/components/layout/ProductForm'
 import type { FormData as WishFormData } from '@/components/layout/ProductForm'
@@ -13,6 +14,11 @@ import { getProductUrlErrorMessage } from '../api/productUrlError'
 import { WishlistListSkeleton } from '../components/skeleton/WishlistSkeleton'
 
 export default function TemptationMain() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const sharedProduct = (
+    location.state as { sharedProduct?: { title?: string; url?: string } } | null
+  )?.sharedProduct
   const {
     filter,
     setFilter,
@@ -25,7 +31,8 @@ export default function TemptationMain() {
     isLoading,
   } = useWishlistContext()
 
-  const [isAddOpen, setIsAddOpen] = useState(false)
+  const [isAddOpen, setIsAddOpen] = useState(Boolean(sharedProduct))
+  const clearSharedState = () => navigate(location.pathname, { replace: true, state: null })
   const handleWishAdd = (data: WishFormData) => {
     handleAdd(data)
     setIsAddOpen(false)
@@ -73,12 +80,27 @@ export default function TemptationMain() {
         <BiPlus size={45} />
       </button>
 
-      <BottomAdd isOpen={isAddOpen} onClose={() => setIsAddOpen(false)}>
+      <BottomAdd
+        isOpen={isAddOpen}
+        onClose={() => {
+          setIsAddOpen(false)
+          if (sharedProduct) clearSharedState()
+        }}
+      >
         <div className={styles.bottomSheet}>
           <ProductForm
+            key={sharedProduct ? `shared-${sharedProduct.url}` : 'regular-add'}
+            initialData={
+              sharedProduct
+                ? { link: sharedProduct.url ?? '', name: sharedProduct.title ?? '' }
+                : undefined
+            }
             onFetchProductData={handleFetchProductData}
             formId="add-wishlist-form"
-            onSubmit={handleWishAdd}
+            onSubmit={(data) => {
+              handleWishAdd(data)
+              if (sharedProduct) clearSharedState()
+            }}
           />
           <button type="submit" form="add-wishlist-form" className={styles.sheetBtn}>
             위시리스트에 저장하기

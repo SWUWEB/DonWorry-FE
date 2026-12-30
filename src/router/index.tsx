@@ -40,6 +40,7 @@ const ConsumptionReportPage = lazy(() => import('@/pages/ConsumptionReportPage')
 const OnboardingInterestPage = lazy(() => import('@/pages/OnboardingInterestPage'))
 const OnboardingGoalPage = lazy(() => import('@/pages/OnboardingGoalPage'))
 const OnboardingCompletePage = lazy(() => import('@/pages/OnboardingCompletePage'))
+const ShareTargetPage = lazy(() => import('@/features/share/ShareTargetPage'))
 
 const router = createBrowserRouter([
   {
@@ -72,6 +73,7 @@ const router = createBrowserRouter([
           { path: '/onboarding/step3', element: <OnboardingCompletePage /> },
           { path: '/record', element: <RecordMainPage /> },
           { path: '/record/new', element: <RecordCreatePage /> },
+          { path: '/share', element: <ShareTargetPage /> },
           { path: '/record/:id', element: <RecordDetailPage /> },
           { path: '/record/:id/edit', element: <RecordCreatePage /> },
           { path: '/record/intervention', element: <RecordInterventionPage /> },

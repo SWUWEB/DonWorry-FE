@@ -14,6 +14,11 @@ const pwaOptions: Partial<VitePWAOptions> = {
     theme_color: '#2F7F82',
     background_color: '#ffffff',
     display: 'standalone',
+    share_target: {
+      action: '/share',
+      method: 'GET',
+      params: { title: 'title', text: 'text', url: 'url' },
+    },
     icons: [
       { src: '/app-icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png' },
