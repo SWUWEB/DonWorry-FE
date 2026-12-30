@@ -59,6 +59,11 @@ export default function TemptationInfo() {
     return () => clearTimeout(timer)
   }, [id, deadlineMs, navigate, isGiveUpOpen])
 
+  // 응답 전에 화면을 떠나도 다음 상품이 이전 결정 상태를 이어받지 않도록 합니다.
+  useEffect(() => {
+    return () => resetDecideStatus()
+  }, [resetDecideStatus])
+
   // 포기하기 성공 시 목록 화면으로 이동합니다.
   useEffect(() => {
     if (!decisionSucceeded) return

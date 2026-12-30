@@ -129,6 +129,22 @@ describe('TemptationInfo', () => {
     expect(screen.getByText('유혹 목록')).toBeInTheDocument()
   })
 
+  it('포기 요청 중 상세 화면을 떠나면 공유된 결정 상태를 초기화한다', async () => {
+    const user = userEvent.setup()
+    const resetDecideStatus = vi.fn()
+    const context = { products: [product], resetDecideStatus }
+    mockContext(context)
+    const view = renderPage()
+    await user.click(screen.getByText('포기하기'))
+    await user.click(within(screen.getByRole('dialog')).getByText('포기하기'))
+    mockContext({ ...context, isDeciding: true })
+    view.rerender(page())
+
+    resetDecideStatus.mockClear()
+    view.unmount()
+    expect(resetDecideStatus).toHaveBeenCalledTimes(1)
+  })
+
   it('결정 오류로 상품이 목록에서 빠져도 이미 결정된 상품임을 안내한다', async () => {
     const user = userEvent.setup()
     mockContext({ products: [product] })
