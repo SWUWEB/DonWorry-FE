@@ -34,12 +34,16 @@ export default function TemptationJudge() {
     resetDecideStatus,
   } = useWishlistContext()
 
-  const product = products.find((p) => p.id === id)
+  const listedProduct = products.find((p) => p.id === id)
   const [selectedExtend, setSelectedExtend] = useState<(typeof TIME_OPTIONS)[number]>('1일')
   const [isExtendConfirmOpen, setIsExtendConfirmOpen] = useState(false)
   // 즉시 포기하면 목록에서 상품이 사라지므로 완료 화면에 전달할 정보를 보관합니다.
   const [pendingDecision, setPendingDecision] = useState<Product | null>(null)
   const [missingPrice, setMissingPrice] = useState(false)
+
+  // 결정 오류로 목록에서 제거된 상품도 안내를 닫을 때까지 표시합니다.
+  const product =
+    listedProduct ?? (isDecideError && pendingDecision?.id === id ? pendingDecision : null)
 
   const isExtendDialogOpen = isExtendConfirmOpen && !isExtendSuccess && !isExtendError
 

@@ -58,15 +58,20 @@ function DraftPreview() {
   )
 }
 
-function renderPage() {
-  return render(
+function page() {
+  return (
     <MemoryRouter initialEntries={['/temptation/1/judge']}>
       <Routes>
         <Route path="/temptation/:id/judge" element={<TemptationJudge />} />
+        <Route path="/temptation" element={<div>유혹 관리 목록</div>} />
         <Route path="/record/intervention" element={<DraftPreview />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   )
+}
+
+function renderPage() {
+  return render(page())
 }
 
 describe('TemptationJudge', () => {
@@ -93,6 +98,25 @@ describe('TemptationJudge', () => {
     await userEvent.setup().click(screen.getByText('안 살래요'))
     expect(handleJudgeDecision).toHaveBeenCalledWith('1', 'SKIP')
   })
+  it.each([
+    ['NOT_FOUND', '상품을 찾을 수 없습니다.'],
+    ['FORBIDDEN', '접근 권한이 없습니다.'],
+    ['ALREADY_DECIDED', '이미 결정된 상품입니다.'],
+  ] as const)(
+    '즉시 포기 후 상품이 제거돼도 %s 안내를 확인하고 목록으로 돌아간다',
+    async (decideErrorKind, title) => {
+      const user = userEvent.setup()
+      mockContext()
+      const { rerender } = renderPage()
+      await user.click(screen.getByText('안 살래요'))
+      mockContext({ products: [], isDecideError: true, decideErrorKind })
+      rerender(page())
+      expect(screen.getByText(title)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: '확인' }))
+      expect(await screen.findByText('유혹 관리 목록')).toBeInTheDocument()
+    },
+  )
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
