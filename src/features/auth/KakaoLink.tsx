@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isAxiosError } from 'axios'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { LoginResponse } from '@/api/auth'
 import InputField from '@/shared/components/InputField'
@@ -6,9 +7,13 @@ import Button from '@/shared/components/Button'
 import { useKakaoLink } from '@/hooks/useKakaoLink'
 import { useKakaoLinkEmail } from '@/hooks/useKakaoLinkEmail'
 import { useConfirmKakaoLinkEmail } from '@/hooks/useConfirmKakaoLinkEmail'
-import { saveAuthSession } from '@/shared/auth/session'
+import { clearAuthSession, getAccessToken, saveAuthSession } from '@/shared/auth/session'
 import { onboardingApi } from '@/features/onboarding/api/onboardingApi'
-import { getKakaoLoginDestination } from '@/shared/auth/kakaoLoginRedirect'
+import {
+  consumeKakaoLoginRedirect,
+  getKakaoLoginDestination,
+} from '@/shared/auth/kakaoLoginRedirect'
+import { SESSION_EXPIRED_NOTICE } from '@/shared/auth/redirect'
 import { getKakaoAuthorizeUrl } from './kakaoOAuth'
 import { getKakaoLinkErrorMessage } from './kakaoErrors'
 import ErrorMessage from './components/ErrorMessage'
@@ -98,6 +103,7 @@ export default function KakaoLink() {
   const { linkingToken } = state
 
   const checkOnboardingAndContinue = async () => {
+    const accessTokenBeforeLookup = getAccessToken()
     setIsCheckingOnboarding(true)
     try {
       const onboarding = await onboardingApi.get()
@@ -109,7 +115,33 @@ export default function KakaoLink() {
       setIsOnboardingLookupFailed(false)
       setErrorMessage('')
       navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
-    } catch {
+    } catch (error: unknown) {
+      if (isAxiosError(error) && error.response?.status === 401) {
+        const accessTokenAfterLookup = getAccessToken()
+        const requestWasRetried = Boolean(
+          (error.config as (typeof error.config & { _retry?: boolean }) | undefined)?._retry,
+        )
+
+        if (
+          requestWasRetried &&
+          accessTokenBeforeLookup &&
+          accessTokenAfterLookup === accessTokenBeforeLookup
+        ) {
+          setIsOnboardingLookupFailed(true)
+          setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
+          return
+        }
+
+        if (accessTokenAfterLookup) clearAuthSession()
+        const redirectPath = consumeKakaoLoginRedirect()
+        setIsOnboardingLookupFailed(false)
+        navigate('/login', {
+          replace: true,
+          state: { from: redirectPath, notice: SESSION_EXPIRED_NOTICE },
+        })
+        return
+      }
+
       setIsOnboardingLookupFailed(true)
       setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
     } finally {

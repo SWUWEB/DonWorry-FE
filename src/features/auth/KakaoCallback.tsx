@@ -17,6 +17,7 @@ import { clearAuthSession, getAccessToken, saveAuthSession } from '@/shared/auth
 import { SESSION_EXPIRED_NOTICE } from '@/shared/auth/redirect'
 import {
   clearKakaoLoginRedirect,
+  consumeKakaoLoginRedirect,
   getKakaoLoginDestination,
   getKakaoLoginRedirect,
 } from '@/shared/auth/kakaoLoginRedirect'
@@ -32,8 +33,10 @@ export default function KakaoCallback() {
   // StrictMode 이중 마운트/재렌더로 인증 코드가 두 번 소진되는 것을 막습니다
   // (카카오 인증 코드는 1회용이라 재사용 시 401이 납니다).
   const hasRequestedRef = useRef(false)
+  const isMountedRef = useRef(false)
 
   const retryOnboardingLookup = async () => {
+    const accessTokenBeforeLookup = getAccessToken()
     setIsRetryingOnboardingLookup(true)
 
     try {
@@ -43,6 +46,8 @@ export default function KakaoCallback() {
         staleTime: 0,
         retry: (failureCount, error) => failureCount < 1 && shouldRetryRequest(failureCount, error),
       })
+      if (!isMountedRef.current) return
+
       const hasOnboarded = Boolean(
         onboarding.interestTags?.length ||
         onboarding.savingGoalText ||
@@ -53,9 +58,14 @@ export default function KakaoCallback() {
       setErrorMessage('')
       navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
     } catch (error: unknown) {
+      if (!isMountedRef.current) return
+
       if (isAxiosError(error) && error.response?.status === 401) {
-        const redirectPath = getKakaoLoginRedirect()
-        clearKakaoLoginRedirect()
+        const accessTokenAfterLookup = getAccessToken()
+        if (accessTokenAfterLookup && accessTokenAfterLookup !== accessTokenBeforeLookup) {
+          clearAuthSession()
+        }
+        const redirectPath = consumeKakaoLoginRedirect()
         navigate('/login', {
           replace: true,
           state: { from: redirectPath, notice: SESSION_EXPIRED_NOTICE },
@@ -66,12 +76,16 @@ export default function KakaoCallback() {
       setCanRetryOnboardingLookup(true)
       setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
     } finally {
-      setIsRetryingOnboardingLookup(false)
+      if (isMountedRef.current) setIsRetryingOnboardingLookup(false)
     }
   }
 
   useEffect(() => {
-    if (hasRequestedRef.current) return
+    isMountedRef.current = true
+    const cleanup = () => {
+      isMountedRef.current = false
+    }
+    if (hasRequestedRef.current) return cleanup
 
     const code = searchParams.get('code')
     const kakaoError = searchParams.get('error')
@@ -81,19 +95,19 @@ export default function KakaoCallback() {
       // URL 쿼리(외부 상태)를 최초 1회 화면 상태로 반영합니다.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setErrorMessage('카카오 로그인이 취소되었습니다.')
-      return
+      return cleanup
     }
 
     if (!code) {
       clearKakaoLoginRedirect()
       setErrorMessage('잘못된 접근입니다.')
-      return
+      return cleanup
     }
 
     if (!consumeKakaoState(searchParams.get('state'))) {
       clearKakaoLoginRedirect()
       setErrorMessage('로그인 요청이 올바르지 않습니다. 처음부터 다시 시도해주세요.')
-      return
+      return cleanup
     }
 
     hasRequestedRef.current = true
@@ -103,6 +117,7 @@ export default function KakaoCallback() {
     // 마운트 시 1회만 실행되는 이 흐름은 API 함수를 직접 호출해 처리합니다.
     kakaoLogin({ authorizationCode: code })
       .then(async (response) => {
+        if (!isMountedRef.current) return
         saveAuthSession(response.data)
 
         try {
@@ -114,6 +129,8 @@ export default function KakaoCallback() {
             retry: (failureCount, error) =>
               failureCount < 1 && shouldRetryRequest(failureCount, error),
           })
+          if (!isMountedRef.current) return
+
           const hasOnboarded = Boolean(
             onboarding.interestTags?.length ||
             onboarding.savingGoalText ||
@@ -121,9 +138,10 @@ export default function KakaoCallback() {
           )
           navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
         } catch (error: unknown) {
+          if (!isMountedRef.current) return
+
           if (isAxiosError(error) && error.response?.status === 401) {
-            const redirectPath = getKakaoLoginRedirect()
-            clearKakaoLoginRedirect()
+            const redirectPath = consumeKakaoLoginRedirect()
             // 토큰이 로그인 응답과 달라졌다면 재발급은 성공했지만 재시도 요청도 401을 받은 것이라
             // 인터셉터가 세션을 지우지 않습니다. 재발급이 일시적으로 실패한 경우는 세션을 유지합니다.
             const accessToken = getAccessToken()
@@ -142,6 +160,8 @@ export default function KakaoCallback() {
         }
       })
       .catch((error: unknown) => {
+        if (!isMountedRef.current) return
+
         // 409는 AUTH4093(계정 연결 필요) 외에 AUTH4094(이미 다른 계정에 연결된 카카오 계정)도
         // 공유하는 상태코드라, HTTP status가 아니라 code로 구분해야 합니다.
         if (isKakaoLinkRequired(error) && isAxiosError(error)) {
@@ -163,6 +183,8 @@ export default function KakaoCallback() {
         clearKakaoLoginRedirect()
         setErrorMessage(getKakaoLoginErrorMessage(error))
       })
+
+    return cleanup
   }, [searchParams, navigate, queryClient])
 
   if (!errorMessage) {

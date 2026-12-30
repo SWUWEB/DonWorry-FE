@@ -4,6 +4,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import KakaoLink from './KakaoLink'
 import { onboardingApi } from '@/features/onboarding/api/onboardingApi'
+import { clearAuthSession, getAccessToken } from '@/shared/auth/session'
+import { SESSION_EXPIRED_NOTICE } from '@/shared/auth/redirect'
 
 const { linkWithPassword } = vi.hoisted(() => ({ linkWithPassword: vi.fn() }))
 
@@ -31,6 +33,7 @@ function renderKakaoLink() {
   const router = createMemoryRouter(
     [
       { path: '/auth/kakao/link', element: <KakaoLink /> },
+      { path: '/login', element: <p>로그인 화면</p> },
       { path: '/share', element: <p>공유 화면</p> },
       { path: '/onboarding', element: <p>온보딩 화면</p> },
       { path: '/', element: <p>홈 화면</p> },
@@ -117,5 +120,47 @@ describe('KakaoLink login redirect', () => {
     expect(await screen.findByText('공유 화면')).toBeInTheDocument()
     expect(router.state.location.search).toBe('?text=shared')
     expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
+
+  it('returns to login with the saved route when onboarding lookup gets a 401', async () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    vi.mocked(onboardingApi.get).mockImplementation(async () => {
+      clearAuthSession({ expired: true })
+      throw { isAxiosError: true, response: { status: 401 } }
+    })
+    linkWithPassword.mockImplementation((_input, { onSuccess }) => onSuccess(loginResponse))
+    const router = renderKakaoLink()
+    const user = userEvent.setup()
+
+    await user.type(screen.getByLabelText('비밀번호'), 'password1!')
+    await user.click(screen.getByRole('button', { name: '연결하기' }))
+
+    expect(await screen.findByText('로그인 화면')).toBeInTheDocument()
+    expect(router.state.location.state).toEqual({
+      from: '/share?text=shared',
+      notice: SESSION_EXPIRED_NOTICE,
+    })
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+    expect(getAccessToken()).toBeNull()
+  })
+
+  it('keeps the retry screen and session when token refresh failed temporarily', async () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    vi.mocked(onboardingApi.get).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 401 },
+      config: { _retry: true },
+    })
+    linkWithPassword.mockImplementation((_input, { onSuccess }) => onSuccess(loginResponse))
+    const router = renderKakaoLink()
+    const user = userEvent.setup()
+
+    await user.type(screen.getByLabelText('비밀번호'), 'password1!')
+    await user.click(screen.getByRole('button', { name: '연결하기' }))
+
+    expect(await screen.findByRole('button', { name: '온보딩 정보 다시 조회' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/auth/kakao/link')
+    expect(getAccessToken()).toBe('access')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
   })
 })
