@@ -91,4 +91,31 @@ describe('KakaoLink login redirect', () => {
     expect(await screen.findByText('온보딩 화면')).toBeInTheDocument()
     expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
   })
+
+  it('stays on the link screen and retries onboarding lookup after a temporary failure', async () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    vi.mocked(onboardingApi.get)
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValueOnce({
+        interestTags: ['saving'],
+        savingGoalText: null,
+        targetSavingAmount: null,
+      })
+    linkWithPassword.mockImplementation((_input, { onSuccess }) => onSuccess(loginResponse))
+    const router = renderKakaoLink()
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('비밀번호'), 'password1!')
+    await user.click(screen.getByRole('button', { name: '연결하기' }))
+
+    expect(await screen.findByRole('button', { name: '온보딩 정보 다시 조회' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/auth/kakao/link')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+
+    await user.click(screen.getByRole('button', { name: '온보딩 정보 다시 조회' }))
+
+    expect(await screen.findByText('공유 화면')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?text=shared')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
 })

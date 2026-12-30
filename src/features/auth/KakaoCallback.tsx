@@ -15,7 +15,11 @@ import { getKakaoLoginErrorMessage, isKakaoLinkRequired } from './kakaoErrors'
 import { consumeKakaoState } from './kakaoOAuth'
 import { clearAuthSession, getAccessToken, saveAuthSession } from '@/shared/auth/session'
 import { SESSION_EXPIRED_NOTICE } from '@/shared/auth/redirect'
-import { clearKakaoLoginRedirect, getKakaoLoginDestination } from '@/shared/auth/kakaoLoginRedirect'
+import {
+  clearKakaoLoginRedirect,
+  getKakaoLoginDestination,
+  getKakaoLoginRedirect,
+} from '@/shared/auth/kakaoLoginRedirect'
 import styles from './Login.module.css'
 
 export default function KakaoCallback() {
@@ -23,9 +27,48 @@ export default function KakaoCallback() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [errorMessage, setErrorMessage] = useState('')
+  const [canRetryOnboardingLookup, setCanRetryOnboardingLookup] = useState(false)
+  const [isRetryingOnboardingLookup, setIsRetryingOnboardingLookup] = useState(false)
   // StrictMode 이중 마운트/재렌더로 인증 코드가 두 번 소진되는 것을 막습니다
   // (카카오 인증 코드는 1회용이라 재사용 시 401이 납니다).
   const hasRequestedRef = useRef(false)
+
+  const retryOnboardingLookup = async () => {
+    setIsRetryingOnboardingLookup(true)
+
+    try {
+      const onboarding = await queryClient.fetchQuery({
+        queryKey: ['onboarding'],
+        queryFn: onboardingApi.get,
+        staleTime: 0,
+        retry: (failureCount, error) => failureCount < 1 && shouldRetryRequest(failureCount, error),
+      })
+      const hasOnboarded = Boolean(
+        onboarding.interestTags?.length ||
+        onboarding.savingGoalText ||
+        onboarding.targetSavingAmount,
+      )
+
+      setCanRetryOnboardingLookup(false)
+      setErrorMessage('')
+      navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
+    } catch (error: unknown) {
+      if (isAxiosError(error) && error.response?.status === 401) {
+        const redirectPath = getKakaoLoginRedirect()
+        clearKakaoLoginRedirect()
+        navigate('/login', {
+          replace: true,
+          state: { from: redirectPath, notice: SESSION_EXPIRED_NOTICE },
+        })
+        return
+      }
+
+      setCanRetryOnboardingLookup(true)
+      setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
+    } finally {
+      setIsRetryingOnboardingLookup(false)
+    }
+  }
 
   useEffect(() => {
     if (hasRequestedRef.current) return
@@ -79,6 +122,7 @@ export default function KakaoCallback() {
           navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
         } catch (error: unknown) {
           if (isAxiosError(error) && error.response?.status === 401) {
+            const redirectPath = getKakaoLoginRedirect()
             clearKakaoLoginRedirect()
             // 토큰이 로그인 응답과 달라졌다면 재발급은 성공했지만 재시도 요청도 401을 받은 것이라
             // 인터셉터가 세션을 지우지 않습니다. 재발급이 일시적으로 실패한 경우는 세션을 유지합니다.
@@ -88,12 +132,13 @@ export default function KakaoCallback() {
             }
             navigate('/login', {
               replace: true,
-              state: { notice: SESSION_EXPIRED_NOTICE },
+              state: { from: redirectPath, notice: SESSION_EXPIRED_NOTICE },
             })
             return
           }
 
-          setErrorMessage('온보딩 정보를 확인하지 못했습니다. 잠시 후 다시 로그인해주세요.')
+          setCanRetryOnboardingLookup(true)
+          setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
         }
       })
       .catch((error: unknown) => {
@@ -144,7 +189,24 @@ export default function KakaoCallback() {
 
         <section className={styles.card}>
           <ErrorMessage message={errorMessage} />
-          <Button onClick={() => navigate('/login', { replace: true })}>로그인으로 돌아가기</Button>
+          {canRetryOnboardingLookup && (
+            <Button
+              onClick={() => void retryOnboardingLookup()}
+              disabled={isRetryingOnboardingLookup}
+            >
+              {isRetryingOnboardingLookup ? '조회 중...' : '온보딩 정보 다시 조회'}
+            </Button>
+          )}
+          <Button
+            onClick={() =>
+              navigate('/login', {
+                replace: true,
+                state: { from: getKakaoLoginRedirect() },
+              })
+            }
+          >
+            로그인으로 돌아가기
+          </Button>
         </section>
       </div>
     </main>

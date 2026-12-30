@@ -60,7 +60,8 @@
 }
 
 .actions button:focus-visible {
-  outline: none;
+  outline: 2px solid var(--color-main-500);
+  outline-offset: 3px;
 }
 
 .actions .cancelButton {

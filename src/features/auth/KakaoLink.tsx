@@ -82,6 +82,8 @@ export default function KakaoLink() {
   const [sentAt, setSentAt] = useState(0)
   const [errorMessage, setErrorMessage] = useState('')
   const [sessionExpired, setSessionExpired] = useState(false)
+  const [isOnboardingLookupFailed, setIsOnboardingLookupFailed] = useState(false)
+  const [isCheckingOnboarding, setIsCheckingOnboarding] = useState(false)
 
   const codeRemaining = useCountdown(codeTtlSeconds, Boolean(emailSentTo), sentAt)
   const resendRemaining = useCountdown(resendCooldownSeconds, Boolean(emailSentTo), sentAt)
@@ -95,21 +97,29 @@ export default function KakaoLink() {
 
   const { linkingToken } = state
 
+  const checkOnboardingAndContinue = async () => {
+    setIsCheckingOnboarding(true)
+    try {
+      const onboarding = await onboardingApi.get()
+      const hasOnboarded = Boolean(
+        onboarding.interestTags?.length ||
+        onboarding.savingGoalText ||
+        onboarding.targetSavingAmount,
+      )
+      setIsOnboardingLookupFailed(false)
+      setErrorMessage('')
+      navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
+    } catch {
+      setIsOnboardingLookupFailed(true)
+      setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
+    } finally {
+      setIsCheckingOnboarding(false)
+    }
+  }
+
   const handleLoginSuccess = (response: LoginResponse) => {
     saveAuthSession(response.data)
-    onboardingApi
-      .get()
-      .then((onboarding) => {
-        const hasOnboarded = Boolean(
-          onboarding.interestTags?.length ||
-          onboarding.savingGoalText ||
-          onboarding.targetSavingAmount,
-        )
-        navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
-      })
-      .catch(() => {
-        navigate('/onboarding', { replace: true })
-      })
+    void checkOnboardingAndContinue()
   }
 
   const handleLinkError = (error: unknown) => {
@@ -182,7 +192,17 @@ export default function KakaoLink() {
         />
 
         <section className={styles.card}>
-          {sessionExpired || !method ? (
+          {isOnboardingLookupFailed ? (
+            <>
+              <ErrorMessage message={errorMessage} />
+              <Button
+                onClick={() => void checkOnboardingAndContinue()}
+                disabled={isCheckingOnboarding}
+              >
+                {isCheckingOnboarding ? '조회 중...' : '온보딩 정보 다시 조회'}
+              </Button>
+            </>
+          ) : sessionExpired || !method ? (
             <>
               <ErrorMessage
                 message={errorMessage || '본인 확인 방법을 확인할 수 없습니다. 다시 시도해주세요.'}
