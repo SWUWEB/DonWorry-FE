@@ -7,6 +7,8 @@ import { useKakaoLink } from '@/hooks/useKakaoLink'
 import { useKakaoLinkEmail } from '@/hooks/useKakaoLinkEmail'
 import { useConfirmKakaoLinkEmail } from '@/hooks/useConfirmKakaoLinkEmail'
 import { saveAuthSession } from '@/shared/auth/session'
+import { onboardingApi } from '@/features/onboarding/api/onboardingApi'
+import { getKakaoLoginDestination } from '@/shared/auth/kakaoLoginRedirect'
 import { getKakaoAuthorizeUrl } from './kakaoOAuth'
 import { getKakaoLinkErrorMessage } from './kakaoErrors'
 import ErrorMessage from './components/ErrorMessage'
@@ -95,7 +97,19 @@ export default function KakaoLink() {
 
   const handleLoginSuccess = (response: LoginResponse) => {
     saveAuthSession(response.data)
-    navigate('/', { replace: true })
+    onboardingApi
+      .get()
+      .then((onboarding) => {
+        const hasOnboarded = Boolean(
+          onboarding.interestTags?.length ||
+          onboarding.savingGoalText ||
+          onboarding.targetSavingAmount,
+        )
+        navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
+      })
+      .catch(() => {
+        navigate('/onboarding', { replace: true })
+      })
   }
 
   const handleLinkError = (error: unknown) => {

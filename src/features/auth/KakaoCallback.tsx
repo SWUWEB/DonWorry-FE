@@ -15,6 +15,7 @@ import { getKakaoLoginErrorMessage, isKakaoLinkRequired } from './kakaoErrors'
 import { consumeKakaoState } from './kakaoOAuth'
 import { clearAuthSession, getAccessToken, saveAuthSession } from '@/shared/auth/session'
 import { SESSION_EXPIRED_NOTICE } from '@/shared/auth/redirect'
+import { clearKakaoLoginRedirect, getKakaoLoginDestination } from '@/shared/auth/kakaoLoginRedirect'
 import styles from './Login.module.css'
 
 export default function KakaoCallback() {
@@ -33,6 +34,7 @@ export default function KakaoCallback() {
     const kakaoError = searchParams.get('error')
 
     if (kakaoError) {
+      clearKakaoLoginRedirect()
       // URL 쿼리(외부 상태)를 최초 1회 화면 상태로 반영합니다.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setErrorMessage('카카오 로그인이 취소되었습니다.')
@@ -40,11 +42,13 @@ export default function KakaoCallback() {
     }
 
     if (!code) {
+      clearKakaoLoginRedirect()
       setErrorMessage('잘못된 접근입니다.')
       return
     }
 
     if (!consumeKakaoState(searchParams.get('state'))) {
+      clearKakaoLoginRedirect()
       setErrorMessage('로그인 요청이 올바르지 않습니다. 처음부터 다시 시도해주세요.')
       return
     }
@@ -72,9 +76,10 @@ export default function KakaoCallback() {
             onboarding.savingGoalText ||
             onboarding.targetSavingAmount,
           )
-          navigate(hasOnboarded ? '/' : '/onboarding', { replace: true })
+          navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
         } catch (error: unknown) {
           if (isAxiosError(error) && error.response?.status === 401) {
+            clearKakaoLoginRedirect()
             // 토큰이 로그인 응답과 달라졌다면 재발급은 성공했지만 재시도 요청도 401을 받은 것이라
             // 인터셉터가 세션을 지우지 않습니다. 재발급이 일시적으로 실패한 경우는 세션을 유지합니다.
             const accessToken = getAccessToken()
@@ -110,6 +115,7 @@ export default function KakaoCallback() {
           }
         }
 
+        clearKakaoLoginRedirect()
         setErrorMessage(getKakaoLoginErrorMessage(error))
       })
   }, [searchParams, navigate, queryClient])

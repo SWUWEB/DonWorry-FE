@@ -1,0 +1,94 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import KakaoLink from './KakaoLink'
+import { onboardingApi } from '@/features/onboarding/api/onboardingApi'
+
+const { linkWithPassword } = vi.hoisted(() => ({ linkWithPassword: vi.fn() }))
+
+vi.mock('@/hooks/useKakaoLink', () => ({
+  useKakaoLink: () => ({ mutate: linkWithPassword, isPending: false }),
+}))
+
+vi.mock('@/hooks/useKakaoLinkEmail', () => ({
+  useKakaoLinkEmail: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
+vi.mock('@/hooks/useConfirmKakaoLinkEmail', () => ({
+  useConfirmKakaoLinkEmail: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
+vi.mock('@/features/onboarding/api/onboardingApi', () => ({
+  onboardingApi: { get: vi.fn() },
+}))
+
+const loginResponse = {
+  data: { accessToken: 'access', refreshToken: 'refresh' },
+}
+
+function renderKakaoLink() {
+  const router = createMemoryRouter(
+    [
+      { path: '/auth/kakao/link', element: <KakaoLink /> },
+      { path: '/share', element: <p>공유 화면</p> },
+      { path: '/onboarding', element: <p>온보딩 화면</p> },
+      { path: '/', element: <p>홈 화면</p> },
+    ],
+    {
+      initialEntries: [
+        {
+          pathname: '/auth/kakao/link',
+          state: { linkingToken: 'link-token', verificationMethods: ['PASSWORD'] },
+        },
+      ],
+    },
+  )
+
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+describe('KakaoLink login redirect', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+    linkWithPassword.mockReset()
+  })
+
+  it('returns to the saved share route after linking an onboarded account', async () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    vi.mocked(onboardingApi.get).mockResolvedValue({
+      interestTags: ['saving'],
+      savingGoalText: null,
+      targetSavingAmount: null,
+    })
+    linkWithPassword.mockImplementation((_input, { onSuccess }) => onSuccess(loginResponse))
+    const router = renderKakaoLink()
+
+    await userEvent.setup().type(screen.getByLabelText('비밀번호'), 'password1!')
+    await userEvent.setup().click(screen.getByRole('button', { name: '연결하기' }))
+
+    expect(await screen.findByText('공유 화면')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?text=shared')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
+
+  it('keeps the saved route until onboarding is complete after linking', async () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    vi.mocked(onboardingApi.get).mockResolvedValue({
+      interestTags: null,
+      savingGoalText: null,
+      targetSavingAmount: null,
+    })
+    linkWithPassword.mockImplementation((_input, { onSuccess }) => onSuccess(loginResponse))
+    renderKakaoLink()
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('비밀번호'), 'password1!')
+    await user.click(screen.getByRole('button', { name: '연결하기' }))
+
+    expect(await screen.findByText('온보딩 화면')).toBeInTheDocument()
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+  })
+})

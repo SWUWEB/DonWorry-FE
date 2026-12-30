@@ -12,6 +12,7 @@ import { useLogin } from '@/hooks/useLogin'
 import { saveAuthSession } from '@/shared/auth/session'
 import { getLoginNotice, getLoginRedirectPath } from '@/shared/auth/redirect'
 import { getKakaoAuthorizeUrl } from '../kakaoOAuth'
+import { clearKakaoLoginRedirect, saveKakaoLoginRedirect } from '@/shared/auth/kakaoLoginRedirect'
 
 export default function LoginForm() {
   const location = useLocation()
@@ -45,6 +46,7 @@ export default function LoginForm() {
       {
         onSuccess: (response) => {
           saveAuthSession(response.data)
+          clearKakaoLoginRedirect()
 
           navigate(getLoginRedirectPath(location.state), { replace: true })
         },
@@ -66,8 +68,10 @@ export default function LoginForm() {
   // 돌려보내주는 콜백(KakaoCallback)에서 받아 처리합니다.
   const handleKakaoLogin = () => {
     try {
+      saveKakaoLoginRedirect({ from: getLoginRedirectPath(location.state) })
       window.location.href = getKakaoAuthorizeUrl()
     } catch {
+      clearKakaoLoginRedirect()
       // 카카오 앱 키/Redirect URI 환경변수가 비어있는 등 설정 누락 시 조용히 실패하지 않도록 안내합니다.
       setErrorMessage('카카오 로그인을 사용할 수 없습니다. 잠시 후 다시 시도해주세요.')
     }

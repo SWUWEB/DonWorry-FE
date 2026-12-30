@@ -8,18 +8,23 @@ const URL_PATTERN = /https?:\/\/[^\s<>"']+/gi
 const TRAILING_PUNCTUATION = /[.,!?;:，。！？；：]+$/
 
 function cleanSharedUrl(candidate: string): string {
-  let url = candidate.replace(TRAILING_PUNCTUATION, '')
+  let url = candidate
 
-  while (/[)\]}]$/.test(url)) {
-    const closing = url.at(-1)
-    const opening = closing === ')' ? '(' : closing === ']' ? '[' : '{'
-    const openCount = [...url].filter((character) => character === opening).length
-    const closeCount = [...url].filter((character) => character === closing).length
-    if (closeCount <= openCount) break
-    url = url.slice(0, -1)
+  while (true) {
+    const previousUrl = url
+    url = url.replace(TRAILING_PUNCTUATION, '')
+
+    while (/[)\]}]$/.test(url)) {
+      const closing = url.at(-1)
+      const opening = closing === ')' ? '(' : closing === ']' ? '[' : '{'
+      const openCount = [...url].filter((character) => character === opening).length
+      const closeCount = [...url].filter((character) => character === closing).length
+      if (closeCount <= openCount) break
+      url = url.slice(0, -1)
+    }
+
+    if (url === previousUrl) return url
   }
-
-  return url
 }
 
 export function getSharedProduct(search: string): SharedProduct {

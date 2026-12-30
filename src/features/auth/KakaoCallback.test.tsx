@@ -43,6 +43,7 @@ function renderCallback(search: string) {
   const router = createMemoryRouter(
     [
       { path: '/auth/kakao/callback', element: <KakaoCallback /> },
+      { path: '/share', element: <div>공유 화면</div> },
       { path: '/', element: <div>홈 화면</div> },
       { path: '/onboarding', element: <div>온보딩 화면</div> },
       { path: '/login', element: <div>로그인 화면</div> },
@@ -236,5 +237,43 @@ describe('KakaoCallback', () => {
       verificationMethods: ['PASSWORD'],
     })
     expect(onboardingApi.get).not.toHaveBeenCalled()
+  })
+
+  it('clears the saved redirect when Kakao login is cancelled', () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    renderCallback('?error=access_denied')
+
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
+
+  it('clears the saved redirect when the OAuth state does not match', () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    renderCallback('?code=abc&state=unexpected')
+
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+    expect(kakaoLogin).not.toHaveBeenCalled()
+  })
+
+  it('returns to the saved share route after onboarding and consumes it once', async () => {
+    vi.mocked(onboardingApi.get).mockResolvedValue({
+      ...emptyOnboarding,
+      interestTags: ['saving'],
+    })
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    const { router } = renderCallback('?code=abc&state=s1')
+
+    expect(await screen.findByText('공유 화면')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/share')
+    expect(router.state.location.search).toBe('?text=shared')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
+
+  it('keeps the saved share route until onboarding is complete', async () => {
+    vi.mocked(onboardingApi.get).mockResolvedValue(emptyOnboarding)
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    renderCallback('?code=abc&state=s1')
+
+    expect(await screen.findByText('온보딩 화면')).toBeInTheDocument()
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
   })
 })

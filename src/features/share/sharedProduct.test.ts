@@ -21,4 +21,24 @@ describe('getSharedProduct', () => {
 
     expect(getSharedProduct(`?${search}`).url).toBe('')
   })
+
+  it('removes punctuation before an unmatched closing parenthesis', () => {
+    const search = new URLSearchParams({ text: '상품 (https://shop.example/item.)' }).toString()
+
+    expect(getSharedProduct(`?${search}`).url).toBe('https://shop.example/item')
+  })
+
+  it('preserves parentheses that are part of a URL', () => {
+    const search = new URLSearchParams({ text: 'https://shop.example/item_(blue)' }).toString()
+
+    expect(getSharedProduct(`?${search}`).url).toBe('https://shop.example/item_(blue)')
+  })
+
+  it('repeatedly removes trailing punctuation and unmatched brackets', () => {
+    const search = new URLSearchParams({
+      text: '상품: https://shop.example/item_(blue)]?!...))',
+    }).toString()
+
+    expect(getSharedProduct(`?${search}`).url).toBe('https://shop.example/item_(blue)')
+  })
 })

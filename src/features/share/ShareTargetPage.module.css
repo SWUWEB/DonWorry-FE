@@ -47,4 +47,29 @@
   font: inherit;
   font-size: 15px;
   font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    outline-color 0.2s ease;
+}
+
+.actions button:hover:not(.cancelButton),
+.actions button:active:not(.cancelButton) {
+  background: var(--color-main-600);
+}
+
+.actions button:focus-visible {
+  outline: none;
+}
+
+.actions .cancelButton {
+  background: var(--color-text-white);
+  color: var(--color-main-500);
+  border: 1px solid var(--color-main-400);
+}
+
+.actions .cancelButton:hover,
+.actions .cancelButton:active {
+  background: var(--color-main-100);
 }

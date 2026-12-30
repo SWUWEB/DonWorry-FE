@@ -1,6 +1,7 @@
 import { Navigate, useNavigate } from 'react-router-dom'
 import styles from './OnboardingCompletePage.module.css'
 import { getOnboardingDraft, clearOnboardingDraft } from './onboardingSession'
+import { consumeKakaoLoginRedirect } from '@/shared/auth/kakaoLoginRedirect'
 
 export default function OnboardingCompletePage() {
   const navigate = useNavigate()
@@ -24,7 +25,7 @@ export default function OnboardingCompletePage() {
       JSON.stringify({ interests, purpose, purposeEmoji, amount }),
     )
     clearOnboardingDraft()
-    navigate('/')
+    navigate(consumeKakaoLoginRedirect(), { replace: true })
   }
 
   return (
