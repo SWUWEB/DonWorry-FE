@@ -11,9 +11,21 @@ import type {
 import type { RecordDraft } from '@/features/record/pages/RecordCreatePage'
 import type { RecordType } from '@/features/record/mockRecords'
 import { useCreateConsumptionRecord } from '@/features/record/hooks/useConsumptionRecords'
+import { useFinalDecision } from '@/features/temptation/hooks/useWishlist'
+import {
+  getMutationErrorKind,
+  type WishlistErrorKind,
+} from '@/features/temptation/utils/wishlistErrors'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { isUnauthorizedError } from '@/shared/utils/isUnauthorizedError'
 import styles from '../styles/RiskResultPage.module.css'
+
+const decisionMessages: Partial<Record<WishlistErrorKind, string>> = {
+  NOT_FOUND: '상품을 찾을 수 없습니다.',
+  ALREADY_DECIDED: '이미 결정된 상품입니다.',
+  FORBIDDEN: '접근 권한이 없습니다.',
+  PRICE_REQUIRED: '가격을 등록한 후 다시 결정해주세요.',
+}
 
 const RISK_CONTENT: Record<RiskLevel, { heading: string; timerSeconds: number | null }> = {
   high: { heading: '충동소비 가능성 높음', timerSeconds: 180 },
@@ -37,6 +49,12 @@ export default function RiskResultPage() {
   const answers = state?.answers
 
   const createRecord = useCreateConsumptionRecord()
+  const finalDecision = useFinalDecision()
+  const submission = draft?.wishlistId ? finalDecision : createRecord
+  const kind = getMutationErrorKind(finalDecision.error)
+  const message = kind && decisionMessages[kind]
+  const blocked = submission.isPending || Boolean(message)
+  const goToWishlist = () => navigate('/temptation', { replace: true })
   const workHours = risk?.workHoursNeeded ?? null
 
   useEffect(() => {
@@ -51,6 +69,18 @@ export default function RiskResultPage() {
   if (!draft || !risk) return null
 
   const handleDecision = (type: RecordType) => {
+    if (blocked) return
+    if (draft.wishlistId) {
+      finalDecision.mutate(
+        {
+          id: draft.wishlistId,
+          decisionType: type === 'consume' ? 'BUY' : 'SKIP',
+          result: { riskScore: risk.riskScore, interventionAnswers: answers },
+        },
+        { onSuccess: () => navigate('/record', { replace: true }) },
+      )
+      return
+    }
     createRecord.mutate(
       {
         type,
@@ -106,7 +136,7 @@ export default function RiskResultPage() {
           )}
         </div>
 
-        {createRecord.isError && (
+        {submission.isError && !message && !isUnauthorizedError(submission.error) && (
           <p className={styles.errorText}>저장에 실패했습니다. 다시 시도해주세요.</p>
         )}
 
@@ -114,20 +144,31 @@ export default function RiskResultPage() {
           <AnswerButton
             label="안 살게요"
             variant="outline"
-            disabled={createRecord.isPending}
+            disabled={blocked}
             onClick={() => handleDecision('saved')}
           />
           <AnswerButton
             label="그래도 살게요"
             variant="filled"
-            disabled={!waitComplete || createRecord.isPending}
+            disabled={!waitComplete || blocked}
             onClick={() => handleDecision('consume')}
           />
         </div>
       </div>
 
+      {message && (
+        <ConfirmDialog
+          isOpen
+          title={message}
+          description="유혹 관리 목록으로 돌아갑니다."
+          confirmText="목록으로"
+          onlyConfirm
+          onCancel={goToWishlist}
+          onConfirm={goToWishlist}
+        />
+      )}
       <ConfirmDialog
-        isOpen={isUnauthorizedError(createRecord.error)}
+        isOpen={isUnauthorizedError(submission.error)}
         title="로그인이 필요합니다."
         description="로그인 후 다시 이용해주세요."
         confirmText="로그인하기"

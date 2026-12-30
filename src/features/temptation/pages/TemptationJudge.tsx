@@ -34,16 +34,16 @@ export default function TemptationJudge() {
     resetDecideStatus,
   } = useWishlistContext()
 
-  const product = products.find((p) => p.id === id)
+  const listedProduct = products.find((p) => p.id === id)
   const [selectedExtend, setSelectedExtend] = useState<(typeof TIME_OPTIONS)[number]>('1일')
   const [isExtendConfirmOpen, setIsExtendConfirmOpen] = useState(false)
-  // 살래요/안 살래요 중 어떤 결정을 보냈는지, 그 시점의 상품 정보를 기억해뒀다가 성공하면 그에 맞는
-  // 화면으로 이동합니다. 결정이 성공하면 목록 캐시에서 즉시 제거되어 product가 undefined가 되므로,
-  // 이동 시점에 필요한 정보를 product에서 다시 읽지 않고 클릭 시점의 스냅샷을 그대로 씁니다.
-  const [pendingDecision, setPendingDecision] = useState<{
-    type: 'BUY' | 'SKIP'
-    product: Product
-  } | null>(null)
+  // 즉시 포기하면 목록에서 상품이 사라지므로 완료 화면에 전달할 정보를 보관합니다.
+  const [pendingDecision, setPendingDecision] = useState<Product | null>(null)
+  const [missingPrice, setMissingPrice] = useState(false)
+
+  // 결정 오류로 목록에서 제거된 상품도 안내를 닫을 때까지 표시합니다.
+  const product =
+    listedProduct ?? (isDecideError && pendingDecision?.id === id ? pendingDecision : null)
 
   const isExtendDialogOpen = isExtendConfirmOpen && !isExtendSuccess && !isExtendError
 
@@ -88,37 +88,16 @@ export default function TemptationJudge() {
     resetExtendStatus()
   }
 
-  // 구매/포기 결정 성공 시: 결정 종류에 맞는 화면으로 이동.
+  // 즉시 포기한 경우에만 여기에서 결정을 완료합니다.
   useEffect(() => {
     if (!isDecideSuccess || !pendingDecision) return
     resetDecideStatus()
-    const { type, product: decidedProduct } = pendingDecision
-
-    if (type === 'SKIP') {
-      navigate('/temptation/saved', {
-        state: {
-          name: decidedProduct.name,
-          category: decidedProduct.category,
-          price: decidedProduct.price,
-        },
-      })
-    } else {
-      // RecordInterventionPage는 { draft: RecordDraft } 형태의 state를 기대합니다.
-      navigate('/record/intervention', {
-        state: {
-          draft: {
-            title: decidedProduct.name,
-            amount: decidedProduct.price,
-            category: decidedProduct.category,
-            reason: decidedProduct.reason ?? '',
-            productUrl: decidedProduct.link ?? undefined,
-          },
-        },
-      })
-    }
+    const { name, category, price } = pendingDecision
+    navigate('/temptation/saved', { state: { name, category, price } })
   }, [isDecideSuccess, pendingDecision, navigate, resetDecideStatus])
 
   const handleDecideFailConfirm = () => {
+    setMissingPrice(false)
     resetDecideStatus()
     setPendingDecision(null)
   }
@@ -140,14 +119,28 @@ export default function TemptationJudge() {
 
   const handleNotBuy = () => {
     if (!product || isDeciding || isExtending) return
-    setPendingDecision({ type: 'SKIP', product })
+    setPendingDecision(product)
     handleJudgeDecision(product.id, 'SKIP')
   }
 
   const handleBuy = () => {
     if (!product || isDeciding || isExtending) return
-    setPendingDecision({ type: 'BUY', product })
-    handleJudgeDecision(product.id, 'BUY')
+    if (product.price <= 0) {
+      setMissingPrice(true)
+      return
+    }
+    navigate('/record/intervention', {
+      state: {
+        draft: {
+          wishlistId: product.id,
+          title: product.name,
+          amount: product.price,
+          category: product.category,
+          reason: product.reason ?? '',
+          productUrl: product.link ?? undefined,
+        },
+      },
+    })
   }
 
   const handleUnauthorizedConfirm = () => {
@@ -328,7 +321,7 @@ export default function TemptationJudge() {
       />
 
       <ConfirmDialog
-        isOpen={isPriceRequiredDecideError}
+        isOpen={missingPrice || isPriceRequiredDecideError}
         title="가격 정보가 필요합니다."
         description="가격이 등록되지 않은 상품은 결정을 내릴 수 없습니다."
         onlyConfirm
