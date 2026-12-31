@@ -17,7 +17,7 @@ import { invalidateConsumptionDerivedQueries } from '@/features/record/hooks/use
 import { isUnauthorizedError } from '@/shared/utils/isUnauthorizedError'
 import { getMutationErrorKind } from '../utils/wishlistErrors'
 
-export function useFinalDecision() {
+export function useFinalDecision(onDecided?: (id: string) => void) {
   const client = useQueryClient()
   const removeItem = (id: string) => {
     client.setQueryData<Product[]>(['wishlistItems'], (items) =>
@@ -36,6 +36,8 @@ export function useFinalDecision() {
       result?: DecisionResultInput
     }) => submitTemptationDecision(id, decisionType, undefined, result),
     onSuccess: (_, { id }) => {
+      // 화면 이탈로 mutation 관찰이 해제되어도 성공한 상품은 계속 숨깁니다.
+      onDecided?.(id)
       removeItem(id)
       void invalidateConsumptionDerivedQueries(client)
     },
@@ -108,12 +110,10 @@ export const useWishlist = () => {
     queryClient.invalidateQueries({ queryKey: ['wishlistItems'] })
   }
 
-  // 목록에서 즉시 제거합니다(삭제, 구매/포기 결정 완료 등 항목이 더 이상 유효하지 않을 때 공통으로 사용).
-  const removeFromListCache = (id: string) => {
+  const hideProduct = (id: string) => {
     setLocalOverrides((prev) => ({
       deletedIds: new Set(prev.deletedIds).add(id),
     }))
-    queryClient.invalidateQueries({ queryKey: ['wishlistItems'] })
   }
 
   const handleAdd = (formData: WishFormData) => {
@@ -123,7 +123,8 @@ export const useWishlist = () => {
   const deleteMutation = useMutation({
     mutationFn: deleteWishlistItem,
     onSuccess: (_data, id) => {
-      removeFromListCache(id)
+      hideProduct(id)
+      void queryClient.invalidateQueries({ queryKey: ['wishlistItems'] })
     },
   })
 
@@ -158,18 +159,10 @@ export const useWishlist = () => {
   }
 
   // 재판단 화면의 구매/포기 결정: 성공 시 더 이상 대기 중이 아니므로 목록에서 제거합니다.
-  const decisionMutation = useFinalDecision()
+  const decisionMutation = useFinalDecision(hideProduct)
 
   const handleJudgeDecision = (id: string, decisionType: 'BUY' | 'SKIP') => {
-    decisionMutation.mutate(
-      { id, decisionType },
-      {
-        onSuccess: () =>
-          setLocalOverrides((prev) => ({
-            deletedIds: new Set(prev.deletedIds).add(id),
-          })),
-      },
-    )
+    decisionMutation.mutate({ id, decisionType })
   }
 
   const editMutation = useMutation({

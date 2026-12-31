@@ -19,19 +19,21 @@ export default function TemptationInfo() {
     products,
     isLoading,
     isFetching,
-    handleDelete,
-    isDeleting,
-    isDeleteSuccess,
-    isDeleteError,
-    isDeleteUnauthorized,
-    deleteErrorKind,
-    resetDeleteStatus,
+    handleJudgeDecision,
+    isDeciding,
+    isDecideSuccess,
+    isDecideError,
+    isDecideUnauthorized,
+    decideErrorKind,
+    resetDecideStatus,
   } = useWishlistContext()
 
   const product = products.find((p) => p.id === id)
 
   const [isGiveUpOpen, setIsGiveUpOpen] = useState(false)
-  const isGiveUpDialogOpen = isGiveUpOpen && !isDeleteSuccess && !isDeleteError
+  const isGiveUpDialogOpen = isGiveUpOpen && !isDecideSuccess && !isDecideError
+  const decisionFailed = isGiveUpOpen && isDecideError
+  const decisionSucceeded = isGiveUpOpen && isDecideSuccess
 
   const {
     isUnauthorized: isDetailUnauthorized,
@@ -43,7 +45,7 @@ export default function TemptationInfo() {
   // 이미 지난 채로 들어온 경우엔 즉시, 아직 남았다면 남은 시간만큼 기다린 뒤 이동합니다.
   const deadlineMs = product?.time.getTime()
   useEffect(() => {
-    if (!id || deadlineMs === undefined) return
+    if (isGiveUpOpen || !id || deadlineMs === undefined) return
 
     const goJudge = () => navigate(`/temptation/${id}/judge`, { replace: true })
     const remainMs = deadlineMs - Date.now()
@@ -55,14 +57,19 @@ export default function TemptationInfo() {
 
     const timer = setTimeout(goJudge, remainMs)
     return () => clearTimeout(timer)
-  }, [id, deadlineMs, navigate])
+  }, [id, deadlineMs, navigate, isGiveUpOpen])
+
+  // 응답 전에 화면을 떠나도 다음 상품이 이전 결정 상태를 이어받지 않도록 합니다.
+  useEffect(() => {
+    return () => resetDecideStatus()
+  }, [resetDecideStatus])
 
   // 포기하기 성공 시 목록 화면으로 이동합니다.
   useEffect(() => {
-    if (!isDeleteSuccess) return
-    resetDeleteStatus()
+    if (!decisionSucceeded) return
+    resetDecideStatus()
     navigate('/temptation')
-  }, [isDeleteSuccess, navigate, resetDeleteStatus])
+  }, [decisionSucceeded, navigate, resetDecideStatus])
 
   const handleBack = () => {
     navigate('/temptation')
@@ -73,38 +80,23 @@ export default function TemptationInfo() {
   }
 
   const handleGiveUpOpen = () => {
-    resetDeleteStatus()
+    resetDecideStatus()
     setIsGiveUpOpen(true)
   }
 
   const handleGiveUpCancel = () => {
-    if (isDeleting) return
+    if (isDeciding) return
     setIsGiveUpOpen(false)
-    resetDeleteStatus()
+    resetDecideStatus()
   }
 
   const handleGiveUpConfirm = () => {
-    if (!product || isDeleting) return
-    handleDelete(product.id)
-  }
-
-  const handleRetryableDeleteErrorConfirm = () => {
-    resetDeleteStatus()
-  }
-
-  const handleDeleteNotFoundConfirm = () => {
-    resetDeleteStatus()
-    setIsGiveUpOpen(false)
-    navigate('/temptation')
-  }
-
-  const handleDeleteForbiddenConfirm = () => {
-    resetDeleteStatus()
-    setIsGiveUpOpen(false)
+    if (!product || isDeciding) return
+    handleJudgeDecision(product.id, 'SKIP')
   }
 
   const handleUnauthorizedConfirm = () => {
-    resetDeleteStatus()
+    resetDecideStatus()
     navigate('/login')
   }
 
@@ -140,7 +132,7 @@ export default function TemptationInfo() {
     )
   }
 
-  if (isDetailUnauthorized || isDeleteUnauthorized) {
+  if (isDetailUnauthorized || (isGiveUpOpen && isDecideUnauthorized)) {
     return (
       <ConfirmDialog
         isOpen
@@ -154,9 +146,36 @@ export default function TemptationInfo() {
     )
   }
 
+  // 결정 오류로 목록 캐시에서 상품이 빠져도 원인을 먼저 안내합니다.
+  if (decisionFailed) {
+    const messages: Partial<Record<NonNullable<typeof decideErrorKind>, string>> = {
+      NOT_FOUND: '상품을 찾을 수 없습니다.',
+      ALREADY_DECIDED: '이미 결정된 상품입니다.',
+      FORBIDDEN: '접근 권한이 없습니다.',
+      PRICE_REQUIRED: '상품 가격을 입력한 후 다시 시도해주세요.',
+    }
+    const message = decideErrorKind ? messages[decideErrorKind] : undefined
+    const closeError = () => {
+      resetDecideStatus()
+      if (decideErrorKind === 'PRICE_REQUIRED') setIsGiveUpOpen(false)
+      else if (message || !product) navigate('/temptation')
+    }
+    return (
+      <ConfirmDialog
+        isOpen
+        title={message ?? '처리하지 못했습니다.'}
+        description={message ? undefined : '잠시 후 다시 시도해주세요.'}
+        onlyConfirm
+        confirmText="확인"
+        onCancel={closeError}
+        onConfirm={closeError}
+      />
+    )
+  }
+
   if (!product) {
     // 방금 포기하기가 성공해 목록에서 사라진 직후라면 곧 /temptation으로 이동하니 빈 화면만 보여줍니다.
-    if (isDeleteSuccess) return null
+    if (decisionSucceeded) return null
     if (isLoading || isFetching || isDetailLoading) {
       return <WishlistDetailSkeleton backTo="/temptation" />
     }
@@ -188,44 +207,9 @@ export default function TemptationInfo() {
         description="포기한 금액은 참은 소비 기록에 반영됩니다."
         cancelText="취소"
         confirmText="포기하기"
-        isLoading={isDeleting}
+        isLoading={isDeciding}
         onCancel={handleGiveUpCancel}
         onConfirm={handleGiveUpConfirm}
-      />
-
-      <ConfirmDialog
-        isOpen={
-          isDeleteError &&
-          !isDeleteUnauthorized &&
-          deleteErrorKind !== 'NOT_FOUND' &&
-          deleteErrorKind !== 'FORBIDDEN'
-        }
-        title="처리하지 못했습니다."
-        description="잠시 후 다시 시도해주세요."
-        onlyConfirm
-        confirmText="확인"
-        onCancel={handleRetryableDeleteErrorConfirm}
-        onConfirm={handleRetryableDeleteErrorConfirm}
-      />
-
-      <ConfirmDialog
-        isOpen={deleteErrorKind === 'NOT_FOUND'}
-        title="상품을 찾을 수 없습니다."
-        description="이미 삭제되었거나 존재하지 않는 상품입니다."
-        onlyConfirm
-        confirmText="확인"
-        onCancel={handleDeleteNotFoundConfirm}
-        onConfirm={handleDeleteNotFoundConfirm}
-      />
-
-      <ConfirmDialog
-        isOpen={deleteErrorKind === 'FORBIDDEN'}
-        title="접근 권한이 없습니다."
-        description="본인의 위시리스트 항목만 삭제할 수 있습니다."
-        onlyConfirm
-        confirmText="확인"
-        onCancel={handleDeleteForbiddenConfirm}
-        onConfirm={handleDeleteForbiddenConfirm}
       />
     </>
   )
