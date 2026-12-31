@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,6 +57,7 @@ describe('KakaoLink login redirect', () => {
     sessionStorage.clear()
     localStorage.clear()
     linkWithPassword.mockReset()
+    vi.mocked(onboardingApi.get).mockReset()
   })
 
   it('returns to the saved share route after linking an onboarded account', async () => {
@@ -162,5 +163,74 @@ describe('KakaoLink login redirect', () => {
     expect(router.state.location.pathname).toBe('/auth/kakao/link')
     expect(getAccessToken()).toBe('access')
     expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+  })
+
+  it('ignores a successful onboarding response after leaving the link screen', async () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    let resolveLookup!: (value: {
+      interestTags: string[]
+      savingGoalText: null
+      targetSavingAmount: null
+    }) => void
+    vi.mocked(onboardingApi.get).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve
+        }),
+    )
+    linkWithPassword.mockImplementation((_input, { onSuccess }) => onSuccess(loginResponse))
+    const router = renderKakaoLink()
+    const user = userEvent.setup()
+
+    await user.type(document.querySelector('input[type="password"]')!, 'password1!')
+    await user.click(screen.getAllByRole('button')[1])
+    expect(onboardingApi.get).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      await router.navigate('/login')
+    })
+    await act(async () => {
+      resolveLookup({
+        interestTags: ['saving'],
+        savingGoalText: null,
+        targetSavingAmount: null,
+      })
+    })
+
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+    expect(getAccessToken()).toBe('access')
+  })
+
+  it('ignores a late onboarding 401 after leaving the link screen', async () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    let rejectLookup!: (error: unknown) => void
+    vi.mocked(onboardingApi.get).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectLookup = reject
+        }),
+    )
+    linkWithPassword.mockImplementation((_input, { onSuccess }) => onSuccess(loginResponse))
+    const router = renderKakaoLink()
+    const user = userEvent.setup()
+
+    await user.type(document.querySelector('input[type="password"]')!, 'password1!')
+    await user.click(screen.getAllByRole('button')[1])
+    expect(onboardingApi.get).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      await router.navigate('/login')
+    })
+    await act(async () => {
+      rejectLookup({ isAxiosError: true, response: { status: 401 } })
+      await Promise.resolve()
+    })
+
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+    expect(getAccessToken()).toBe('access')
   })
 })

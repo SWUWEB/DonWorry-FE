@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { LoginResponse } from '@/api/auth'
@@ -89,9 +89,17 @@ export default function KakaoLink() {
   const [sessionExpired, setSessionExpired] = useState(false)
   const [isOnboardingLookupFailed, setIsOnboardingLookupFailed] = useState(false)
   const [isCheckingOnboarding, setIsCheckingOnboarding] = useState(false)
+  const isMountedRef = useRef(false)
 
   const codeRemaining = useCountdown(codeTtlSeconds, Boolean(emailSentTo), sentAt)
   const resendRemaining = useCountdown(resendCooldownSeconds, Boolean(emailSentTo), sentAt)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     // 콜백을 거치지 않고 직접 들어온 경우처럼 연결 정보가 없으면 로그인으로 되돌립니다.
@@ -107,6 +115,8 @@ export default function KakaoLink() {
     setIsCheckingOnboarding(true)
     try {
       const onboarding = await onboardingApi.get()
+      if (!isMountedRef.current) return
+
       const hasOnboarded = Boolean(
         onboarding.interestTags?.length ||
         onboarding.savingGoalText ||
@@ -116,6 +126,8 @@ export default function KakaoLink() {
       setErrorMessage('')
       navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
     } catch (error: unknown) {
+      if (!isMountedRef.current) return
+
       if (isAxiosError(error) && error.response?.status === 401) {
         const accessTokenAfterLookup = getAccessToken()
         const requestWasRetried = Boolean(
@@ -145,7 +157,7 @@ export default function KakaoLink() {
       setIsOnboardingLookupFailed(true)
       setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
     } finally {
-      setIsCheckingOnboarding(false)
+      if (isMountedRef.current) setIsCheckingOnboarding(false)
     }
   }
 
