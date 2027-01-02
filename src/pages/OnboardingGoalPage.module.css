@@ -150,10 +150,13 @@
   border-radius: 12px;
   height: 52px;
   padding: 0 16px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .amountInput {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   border: none;
   outline: none;
   font-size: 18px;
