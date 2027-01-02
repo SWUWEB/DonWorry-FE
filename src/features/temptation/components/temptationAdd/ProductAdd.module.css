@@ -18,6 +18,7 @@
   left: 0;
   right: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   z-index: 101;
 }
 
@@ -26,6 +27,7 @@
   justify-content: center;
   padding: 5px 10px;
   cursor: grab;
+  touch-action: none;
 }
 
 .handle {
