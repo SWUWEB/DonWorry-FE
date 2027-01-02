@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { isAxiosError } from 'axios'
 import { IoTrashOutline } from 'react-icons/io5'
 import Header from '@/components/layout/Header'
@@ -39,6 +39,7 @@ export interface RecordDraft {
 
 export default function RecordCreatePage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { id } = useParams<{ id: string }>()
   const isEditMode = Boolean(id)
 
@@ -91,10 +92,28 @@ export default function RecordCreatePage() {
   }
 
   // id별로, 그리고 상세 데이터가 준비된 이후에만 마운트되도록 route key를 컴포넌트 경계에 적용합니다.
-  return <RecordCreateForm key={id ?? 'new'} id={id} editingRecord={editingRecord} />
+  const sharedProductUrl = id
+    ? undefined
+    : ((location.state as { sharedProduct?: { url?: string } } | null)?.sharedProduct?.url ?? '')
+  return (
+    <RecordCreateForm
+      key={id ?? 'new'}
+      id={id}
+      editingRecord={editingRecord}
+      initialProductUrl={sharedProductUrl}
+    />
+  )
 }
 
-function RecordCreateForm({ id, editingRecord }: { id?: string; editingRecord?: RecordDetail }) {
+function RecordCreateForm({
+  id,
+  editingRecord,
+  initialProductUrl = '',
+}: {
+  id?: string
+  editingRecord?: RecordDetail
+  initialProductUrl?: string
+}) {
   const navigate = useNavigate()
   const isEditMode = Boolean(id)
 
@@ -106,7 +125,7 @@ function RecordCreateForm({ id, editingRecord }: { id?: string; editingRecord?: 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
 
   const [type, setType] = useState<RecordType>(editingRecord?.type ?? 'consume')
-  const [productUrl, setProductUrl] = useState('')
+  const [productUrl, setProductUrl] = useState(initialProductUrl)
   const [title, setTitle] = useState(editingRecord?.title ?? '')
   const [amount, setAmount] = useState(editingRecord?.amount ?? 0)
   const [category, setCategory] = useState<Category>(

@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -43,6 +43,7 @@ function renderCallback(search: string) {
   const router = createMemoryRouter(
     [
       { path: '/auth/kakao/callback', element: <KakaoCallback /> },
+      { path: '/share', element: <div>공유 화면</div> },
       { path: '/', element: <div>홈 화면</div> },
       { path: '/onboarding', element: <div>온보딩 화면</div> },
       { path: '/login', element: <div>로그인 화면</div> },
@@ -158,7 +159,7 @@ describe('KakaoCallback', () => {
     const { router } = renderCallback('?code=abc&state=s1')
 
     expect(
-      await screen.findByText('온보딩 정보를 확인하지 못했습니다. 잠시 후 다시 로그인해주세요.'),
+      await screen.findByText('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.'),
     ).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/auth/kakao/callback')
     expect(onboardingApi.get).toHaveBeenCalledTimes(2)
@@ -174,7 +175,7 @@ describe('KakaoCallback', () => {
       const { router } = renderCallback('?code=abc&state=s1')
 
       expect(
-        await screen.findByText('온보딩 정보를 확인하지 못했습니다. 잠시 후 다시 로그인해주세요.'),
+        await screen.findByText('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.'),
       ).toBeInTheDocument()
       expect(router.state.location.pathname).toBe('/auth/kakao/callback')
       expect(onboardingApi.get).toHaveBeenCalledTimes(1)
@@ -189,7 +190,7 @@ describe('KakaoCallback', () => {
     const { router } = renderCallback('?code=abc&state=s1')
 
     expect(await screen.findByText('로그인 화면')).toBeInTheDocument()
-    expect(router.state.location.state).toEqual({ notice: SESSION_EXPIRED_NOTICE })
+    expect(router.state.location.state).toEqual({ from: '/', notice: SESSION_EXPIRED_NOTICE })
     expect(onboardingApi.get).toHaveBeenCalledTimes(1)
   })
 
@@ -236,5 +237,143 @@ describe('KakaoCallback', () => {
       verificationMethods: ['PASSWORD'],
     })
     expect(onboardingApi.get).not.toHaveBeenCalled()
+  })
+
+  it('clears the saved redirect when Kakao login is cancelled', () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    renderCallback('?error=access_denied')
+
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
+
+  it('clears the saved redirect when the OAuth state does not match', () => {
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    renderCallback('?code=abc&state=unexpected')
+
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+    expect(kakaoLogin).not.toHaveBeenCalled()
+  })
+
+  it('returns to the saved share route after onboarding and consumes it once', async () => {
+    vi.mocked(onboardingApi.get).mockResolvedValue({
+      ...emptyOnboarding,
+      interestTags: ['saving'],
+    })
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    const { router } = renderCallback('?code=abc&state=s1')
+
+    expect(await screen.findByText('공유 화면')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/share')
+    expect(router.state.location.search).toBe('?text=shared')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
+
+  it('keeps the saved share route until onboarding is complete', async () => {
+    vi.mocked(onboardingApi.get).mockResolvedValue(emptyOnboarding)
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    renderCallback('?code=abc&state=s1')
+
+    expect(await screen.findByText('온보딩 화면')).toBeInTheDocument()
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+  })
+
+  it('stays on the callback and retries onboarding lookup after a temporary failure', async () => {
+    vi.mocked(onboardingApi.get)
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockResolvedValueOnce({ ...emptyOnboarding, interestTags: ['saving'] })
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    const { router } = renderCallback('?code=abc&state=s1')
+
+    const user = userEvent.setup()
+    const retryButton = await screen.findByRole('button', { name: '온보딩 정보 다시 조회' })
+    expect(router.state.location.pathname).toBe('/auth/kakao/callback')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+
+    await user.click(retryButton)
+
+    expect(await screen.findByText('공유 화면')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/share')
+    expect(router.state.location.search).toBe('?text=shared')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
+  })
+
+  it('does not navigate after a retry succeeds after leaving for login', async () => {
+    let resolveLookup: (result: OnboardingResult) => void = () => undefined
+    const pendingLookup = new Promise<OnboardingResult>((resolve) => {
+      resolveLookup = resolve
+    })
+    vi.mocked(onboardingApi.get)
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockReturnValueOnce(pendingLookup)
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    const { router } = renderCallback('?code=abc&state=s1')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: '온보딩 정보 다시 조회' }))
+    await waitFor(() => expect(onboardingApi.get).toHaveBeenCalledTimes(3))
+    await user.click(screen.getByRole('button', { name: '로그인으로 돌아가기' }))
+    expect(router.state.location.pathname).toBe('/login')
+
+    await act(async () => {
+      resolveLookup({ ...emptyOnboarding, interestTags: ['saving'] })
+      await pendingLookup
+    })
+
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toEqual({ from: '/share?text=shared' })
+  })
+
+  it('does not consume the redirect when a late retry fails after leaving for login', async () => {
+    let rejectLookup: (error: unknown) => void = () => undefined
+    const pendingLookup = new Promise<OnboardingResult>((_resolve, reject) => {
+      rejectLookup = reject
+    })
+    vi.mocked(onboardingApi.get)
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockReturnValueOnce(pendingLookup)
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    const { router } = renderCallback('?code=abc&state=s1')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: '온보딩 정보 다시 조회' }))
+    await waitFor(() => expect(onboardingApi.get).toHaveBeenCalledTimes(3))
+    await user.click(screen.getByRole('button', { name: '로그인으로 돌아가기' }))
+
+    await act(async () => {
+      rejectLookup({ isAxiosError: true, response: { status: 401 } })
+      await pendingLookup.catch(() => undefined)
+    })
+
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toEqual({ from: '/share?text=shared' })
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBe('/share?text=shared')
+  })
+
+  it('clears a refreshed token rejected during onboarding retry', async () => {
+    vi.mocked(onboardingApi.get)
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+      .mockImplementationOnce(async () => {
+        saveAuthSession({ accessToken: 'refreshed-access', refreshToken: 'refreshed-refresh' })
+        throw { isAxiosError: true, response: { status: 401 } }
+      })
+    sessionStorage.setItem('kakaoLoginRedirect', '/share?text=shared')
+    const { router } = renderCallback('?code=abc&state=s1')
+
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: '온보딩 정보 다시 조회' }))
+
+    expect(await screen.findByText('로그인 화면')).toBeInTheDocument()
+    expect(router.state.location.state).toEqual({
+      from: '/share?text=shared',
+      notice: SESSION_EXPIRED_NOTICE,
+    })
+    expect(getAccessToken()).toBeNull()
+    expect(getRefreshToken()).toBeNull()
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
   })
 })

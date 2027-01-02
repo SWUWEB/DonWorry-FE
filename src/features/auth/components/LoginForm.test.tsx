@@ -63,6 +63,7 @@ describe('LoginForm', () => {
 
   it('로그인에 성공하면 세션을 저장하고 원래 가려던 경로로 돌아간다', async () => {
     mutate.mockImplementation((_vars, { onSuccess }) => onSuccess(loginResponse))
+    sessionStorage.setItem('kakaoLoginRedirect', '/stale')
     const router = renderLoginForm({
       pathname: '/login',
       state: { from: '/temptation/3' },
@@ -73,6 +74,7 @@ describe('LoginForm', () => {
     expect(await screen.findByText('위시리스트 상세')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/temptation/3')
     expect(getAccessToken()).toBe('new-access')
+    expect(sessionStorage.getItem('kakaoLoginRedirect')).toBeNull()
     // 뒤로가기로 로그인 화면에 다시 걸리지 않도록 replace로 이동합니다.
     expect(router.state.historyAction).toBe('REPLACE')
   })

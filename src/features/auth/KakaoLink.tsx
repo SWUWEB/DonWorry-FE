@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { isAxiosError } from 'axios'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { LoginResponse } from '@/api/auth'
 import InputField from '@/shared/components/InputField'
@@ -6,7 +7,13 @@ import Button from '@/shared/components/Button'
 import { useKakaoLink } from '@/hooks/useKakaoLink'
 import { useKakaoLinkEmail } from '@/hooks/useKakaoLinkEmail'
 import { useConfirmKakaoLinkEmail } from '@/hooks/useConfirmKakaoLinkEmail'
-import { saveAuthSession } from '@/shared/auth/session'
+import { clearAuthSession, getAccessToken, saveAuthSession } from '@/shared/auth/session'
+import { onboardingApi } from '@/features/onboarding/api/onboardingApi'
+import {
+  consumeKakaoLoginRedirect,
+  getKakaoLoginDestination,
+} from '@/shared/auth/kakaoLoginRedirect'
+import { SESSION_EXPIRED_NOTICE } from '@/shared/auth/redirect'
 import { getKakaoAuthorizeUrl } from './kakaoOAuth'
 import { getKakaoLinkErrorMessage } from './kakaoErrors'
 import ErrorMessage from './components/ErrorMessage'
@@ -80,9 +87,19 @@ export default function KakaoLink() {
   const [sentAt, setSentAt] = useState(0)
   const [errorMessage, setErrorMessage] = useState('')
   const [sessionExpired, setSessionExpired] = useState(false)
+  const [isOnboardingLookupFailed, setIsOnboardingLookupFailed] = useState(false)
+  const [isCheckingOnboarding, setIsCheckingOnboarding] = useState(false)
+  const isMountedRef = useRef(false)
 
   const codeRemaining = useCountdown(codeTtlSeconds, Boolean(emailSentTo), sentAt)
   const resendRemaining = useCountdown(resendCooldownSeconds, Boolean(emailSentTo), sentAt)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     // 콜백을 거치지 않고 직접 들어온 경우처럼 연결 정보가 없으면 로그인으로 되돌립니다.
@@ -93,9 +110,60 @@ export default function KakaoLink() {
 
   const { linkingToken } = state
 
+  const checkOnboardingAndContinue = async () => {
+    const accessTokenBeforeLookup = getAccessToken()
+    setIsCheckingOnboarding(true)
+    try {
+      const onboarding = await onboardingApi.get()
+      if (!isMountedRef.current) return
+
+      const hasOnboarded = Boolean(
+        onboarding.interestTags?.length ||
+        onboarding.savingGoalText ||
+        onboarding.targetSavingAmount,
+      )
+      setIsOnboardingLookupFailed(false)
+      setErrorMessage('')
+      navigate(getKakaoLoginDestination(hasOnboarded), { replace: true })
+    } catch (error: unknown) {
+      if (!isMountedRef.current) return
+
+      if (isAxiosError(error) && error.response?.status === 401) {
+        const accessTokenAfterLookup = getAccessToken()
+        const requestWasRetried = Boolean(
+          (error.config as (typeof error.config & { _retry?: boolean }) | undefined)?._retry,
+        )
+
+        if (
+          requestWasRetried &&
+          accessTokenBeforeLookup &&
+          accessTokenAfterLookup === accessTokenBeforeLookup
+        ) {
+          setIsOnboardingLookupFailed(true)
+          setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
+          return
+        }
+
+        if (accessTokenAfterLookup) clearAuthSession()
+        const redirectPath = consumeKakaoLoginRedirect()
+        setIsOnboardingLookupFailed(false)
+        navigate('/login', {
+          replace: true,
+          state: { from: redirectPath, notice: SESSION_EXPIRED_NOTICE },
+        })
+        return
+      }
+
+      setIsOnboardingLookupFailed(true)
+      setErrorMessage('온보딩 정보를 확인하지 못했습니다. 다시 시도해주세요.')
+    } finally {
+      if (isMountedRef.current) setIsCheckingOnboarding(false)
+    }
+  }
+
   const handleLoginSuccess = (response: LoginResponse) => {
     saveAuthSession(response.data)
-    navigate('/', { replace: true })
+    void checkOnboardingAndContinue()
   }
 
   const handleLinkError = (error: unknown) => {
@@ -168,7 +236,17 @@ export default function KakaoLink() {
         />
 
         <section className={styles.card}>
-          {sessionExpired || !method ? (
+          {isOnboardingLookupFailed ? (
+            <>
+              <ErrorMessage message={errorMessage} />
+              <Button
+                onClick={() => void checkOnboardingAndContinue()}
+                disabled={isCheckingOnboarding}
+              >
+                {isCheckingOnboarding ? '조회 중...' : '온보딩 정보 다시 조회'}
+              </Button>
+            </>
+          ) : sessionExpired || !method ? (
             <>
               <ErrorMessage
                 message={errorMessage || '본인 확인 방법을 확인할 수 없습니다. 다시 시도해주세요.'}
